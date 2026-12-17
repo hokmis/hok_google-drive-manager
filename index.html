@@ -325,9 +325,9 @@
         const [selectedCategories, setSelectedCategories] = useState([]);// 例如: ['消毒資料']
         const [selectedSubCategories, setSelectedSubCategories] = useState([]);// 例如: ['消毒資料::消毒照片']
         const [searchQuery, setSearchQuery] = useState('');
-        const [expandedYears, setExpandedYears] = useState([]);         // 橫向年份展開狀態 (儲存展開月份的年份，例如: ['115'])
+        const [expandedYears, setExpandedYears] = useState([]);         // 左側邊欄年份展開狀態 (單一年份展開，例如: ['114'])
         const [expandedGroups, setExpandedGroups] = useState({ benGuan: false, xinGuan: false });
-        const [expandedCategories, setExpandedCategories] = useState(['消毒資料', '合約']);
+        const [expandedCategories, setExpandedCategories] = useState([]);
 
         // 檔案勾選與批量下載狀態
         const [selectedFileIds, setSelectedFileIds] = useState([]);
@@ -762,7 +762,7 @@
                         title="點擊查看系統更新版本紀錄"
                         className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#C7000b] text-white hover:bg-[#a30009] transition font-mono shadow-sm cursor-pointer"
                       >
-                        v3.7
+                        v3.8
                       </button>
                     </h1>
                     <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-1 font-medium">
@@ -785,178 +785,111 @@
                 </button>
               </div>
 
-              {/* 導覽與多選標籤樹狀選單 */}
+              {/* 導覽與多選標籤樹狀選單 (僅保留年份篩選，樣式與原檔案類別一致) */}
               <div className="flex-1 overflow-y-auto p-3 space-y-4 custom-scrollbar text-xs">
                 
-                {/* 檔案總覽選單 */}
-                <div className="space-y-1.5">
-                  <div className="px-1 font-bold text-slate-500 uppercase tracking-wider text-xs flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <IconFolder size={14} className="text-[#C7000b]" />
-                      <span>文檔總覽</span>
-                    </span>
-                    {hasActiveFilters && (
-                      <button 
-                        onClick={clearAllFilters}
-                        className="text-xs text-[#C7000b] hover:text-[#a30009] hover:underline font-semibold"
-                      >
-                        重設篩選
-                      </button>
-                    )}
-                  </div>
-                  
-                  {/* 全部檔案 (點擊恢復全覽) */}
-                  <button
-                    onClick={clearAllFilters}
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium transition ${
-                      !hasActiveFilters 
-                        ? 'bg-[#C7000b] text-white border border-[#C7000b] shadow-md shadow-[#C7000b]/15' 
-                        : 'bg-slate-50 border border-slate-200/80 text-slate-700 hover:bg-[#FDDDE6]/40 hover:border-[#F8C8DC] hover:text-[#C7000b]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <IconFolder size={16} className={!hasActiveFilters ? 'text-white' : 'text-[#C7000b]'} />
-                      <span className="text-sm font-bold">全部檔案紀錄</span>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-mono font-bold ${
-                      !hasActiveFilters
-                        ? 'bg-white/20 text-white border border-white/30'
-                        : 'bg-white border border-slate-200 text-slate-600'
-                    }`}>
-                      {allCombinedRecords.length}
-                    </span>
-                  </button>
-                </div>
-
-                {/* 維度：【檔案類別】獨立分組大卡片 */}
+                {/* 維度：【年份篩選】獨立分組大卡片 (樣式參照原檔案類別：左側展開箭頭 + 點擊年份全選 + 樹狀子月份) */}
                 <div className="bg-slate-50/70 rounded-2xl p-3 border border-slate-200/80 shadow-sm space-y-3">
                   
                   {/* 分組標題列 */}
                   <div className="flex items-center justify-between pb-2 border-b border-slate-200/80">
                     <div className="flex items-center gap-2">
                       <span className="p-1 rounded-lg bg-[#FDDDE6] text-[#C7000b] border border-[#F8C8DC]">
-                        <IconTag size={15} />
+                        <IconCalendar size={15} />
                       </span>
                       <span className="text-[13px] font-bold text-slate-800 tracking-wide">
-                        檔案類別
+                        年份篩選
                       </span>
                       <span className="text-xs px-1.5 py-0.2 rounded-full bg-white border border-slate-200 text-slate-500 font-mono font-semibold">
-                        {categoryHierarchy.length}
+                        {yearMonthTree.length}
                       </span>
                     </div>
-                    {(selectedCategories.length > 0 || selectedSubCategories.length > 0) && (
+                    {(selectedYears.length > 0 || selectedMonths.length > 0) && (
                       <button 
-                        onClick={() => { setSelectedCategories([]); setSelectedSubCategories([]); }}
+                        onClick={() => { setSelectedYears([]); setSelectedMonths([]); }}
                         className="text-xs text-[#C7000b] hover:text-[#a30009] hover:underline font-semibold"
                       >
-                        清除 ({selectedCategories.length + selectedSubCategories.length})
+                        清除 ({selectedYears.length + selectedMonths.length})
                       </button>
                     )}
                   </div>
 
-                  {/* 類別清單列表 */}
+                  {/* 年份清單列表 (與檔案類別樹狀階層相同) */}
                   <div className="space-y-1.5">
-                    {categoryHierarchy.map((catItem) => {
-                      const { name, count, hasSub, subList } = catItem;
-                      const isCatSelected = selectedCategories.includes(name);
-                      const isExpanded = expandedCategories.includes(name);
-
-                      // 如果 D 欄子分類全為空白：維持原樣單純按鈕，不顯示展開箭頭
-                      if (!hasSub) {
-                        return (
-                          <button
-                            key={name}
-                            onClick={() => toggleCategory(name)}
-                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] font-semibold transition ${
-                              isCatSelected 
-                                ? 'bg-[#C7000b] text-white border border-[#C7000b] shadow-sm' 
-                                : 'bg-white border border-slate-200/80 text-slate-700 hover:bg-[#FDDDE6]/35 hover:border-[#F8C8DC] hover:text-[#C7000b]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 truncate">
-                              <IconFileText size={15} className={isCatSelected ? 'text-white' : 'text-[#C7000b]/80'} />
-                              <span className="truncate">{name}</span>
-                              {isCatSelected && <IconCheck size={13} className="text-white flex-shrink-0" />}
-                            </div>
-                            <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md flex-shrink-0 ${
-                              isCatSelected ? 'bg-white/20 text-white font-bold' : 'bg-[#FDDDE6]/60 text-[#C7000b] font-semibold'
-                            }`}>
-                              {count}
-                            </span>
-                          </button>
-                        );
-                      }
-
-                      // 如果 D 欄有非空白子分類：提供可點開展開子分類功能
-                      const selectedSubCount = subList.filter(s => selectedSubCategories.includes(`${name}::${s.name}`)).length;
+                    {yearMonthTree.map(({ rocYear, months }) => {
+                      const isYearSelected = selectedYears.includes(rocYear);
+                      const isExpanded = expandedYears.includes(rocYear);
+                      const totalInYear = allCombinedRecords.filter(r => r.rocYear === rocYear).length;
+                      const selectedMonthCount = months.filter(ym => selectedMonths.includes(ym)).length;
 
                       return (
-                        <div key={name} className="space-y-1 bg-white rounded-xl p-1.5 border border-slate-200/90 shadow-sm">
+                        <div key={rocYear} className="space-y-1 bg-white rounded-xl p-1.5 border border-slate-200/90 shadow-sm">
                           <div className="flex items-center gap-1">
-                            {/* 展開/收合子分類箭頭 */}
+                            {/* 展開/收合月份箭頭 (單一年份展開模式) */}
                             <button
-                              onClick={() => toggleCategoryExpand(name)}
+                              onClick={() => setExpandedYears(prev => prev.includes(rocYear) ? [] : [rocYear])}
                               className="p-1 text-slate-400 hover:text-[#C7000b] rounded hover:bg-[#FDDDE6]/40 transition flex-shrink-0"
-                              title={isExpanded ? '收合子分類' : '點開展開子分類'}
+                              title={isExpanded ? '收合月份' : '點開展開月份'}
                             >
                               {isExpanded ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
                             </button>
 
-                            {/* 類別主項目 (點擊可多選整類) */}
+                            {/* 年份主項目 (點擊可多選整年) */}
                             <button
-                              onClick={() => toggleCategory(name)}
+                              onClick={() => toggleYear(rocYear)}
                               className={`flex-1 flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] font-bold transition truncate ${
-                                isCatSelected 
+                                isYearSelected 
                                   ? 'bg-[#C7000b] text-white border border-[#C7000b] shadow-sm' 
                                   : 'text-slate-800 hover:bg-[#FDDDE6]/35 hover:text-[#C7000b]'
                               }`}
-                              title={`點擊全選「${name}」全部檔案`}
+                              title={`點擊全選「民國 ${rocYear} 年」全部檔案`}
                             >
                               <div className="flex items-center gap-2 truncate">
-                                <IconFolder size={15} className={isCatSelected ? 'text-white' : 'text-[#C7000b]'} />
-                                <span className="truncate">{name}</span>
-                                {isCatSelected && <IconCheck size={13} className="text-white flex-shrink-0" />}
-                                {selectedSubCount > 0 && !isCatSelected && (
+                                <IconCalendar size={15} className={isYearSelected ? 'text-white' : 'text-[#C7000b]'} />
+                                <span className="truncate">民國 {rocYear} 年</span>
+                                {isYearSelected && <IconCheck size={13} className="text-white flex-shrink-0" />}
+                                {selectedMonthCount > 0 && !isYearSelected && (
                                   <span className="text-[11px] px-1.5 py-0.2 rounded bg-[#FDDDE6] text-[#C7000b] border border-[#F8C8DC] font-mono font-bold">
-                                    選 {selectedSubCount}
+                                    選 {selectedMonthCount}
                                   </span>
                                 )}
                               </div>
                               <span className={`text-[11px] px-2 py-0.5 rounded-md font-mono flex-shrink-0 ml-1 ${
-                                isCatSelected ? 'bg-white/20 text-white font-bold' : 'bg-[#FDDDE6]/60 text-[#C7000b] font-semibold'
+                                isYearSelected ? 'bg-white/20 text-white font-bold' : 'bg-[#FDDDE6]/60 text-[#C7000b] font-semibold'
                               }`}>
-                                {count}
+                                {totalInYear}
                               </span>
                             </button>
                           </div>
 
-                          {/* 點開後顯示的子分類清單 */}
+                          {/* 點開後顯示的月份清單 (與子分類相同之樹狀樣式) */}
                           {isExpanded && (
                             <div className="pl-4 pr-1 py-1 space-y-1 border-l-2 border-[#F8C8DC] ml-3.5">
-                              {subList.map(subItem => {
-                                const subKey = `${name}::${subItem.name}`;
-                                const isSubSelected = selectedSubCategories.includes(subKey);
+                              {months.map(ym => {
+                                const [y, m] = ym.split('-');
+                                const count = allCombinedRecords.filter(r => r.rocYear === y && r.month === m).length;
+                                const isMonthSelected = selectedMonths.includes(ym);
 
                                 return (
                                   <button
-                                    key={subKey}
-                                    onClick={() => toggleSubCategory(name, subItem.name)}
+                                    key={ym}
+                                    onClick={() => toggleMonth(ym)}
                                     className={`w-full flex items-center justify-between px-2.5 py-1 rounded-md text-xs transition ${
-                                      isSubSelected 
+                                      isMonthSelected 
                                         ? 'bg-[#FDDDE6] text-[#C7000b] font-bold border border-[#F8C8DC] shadow-sm' 
                                         : 'text-slate-600 hover:bg-[#FDDDE6]/30 hover:text-[#C7000b]'
                                     }`}
                                   >
                                     <div className="flex items-center gap-2 truncate">
                                       <span className="text-[#F8C8DC] text-[11px] font-mono font-bold">└</span>
-                                      <IconFileText size={12} className={isSubSelected ? 'text-[#C7000b]' : 'text-slate-400'} />
-                                      <span className="truncate text-xs">{subItem.name}</span>
-                                      {isSubSelected && <IconCheck size={11} className="text-[#C7000b] flex-shrink-0" />}
+                                      <IconFileText size={12} className={isMonthSelected ? 'text-[#C7000b]' : 'text-slate-400'} />
+                                      <span className="truncate text-xs">{m} 月</span>
+                                      {isMonthSelected && <IconCheck size={11} className="text-[#C7000b] flex-shrink-0" />}
                                     </div>
                                     <span className={`text-[11px] font-mono px-1.5 py-0.2 rounded ${
-                                      isSubSelected ? 'bg-[#C7000b] text-white font-bold' : 'text-slate-500 bg-slate-100'
+                                      isMonthSelected ? 'bg-[#C7000b] text-white font-bold' : 'text-slate-500 bg-slate-100'
                                     }`}>
-                                      {subItem.count}
+                                      {count}
                                     </span>
                                   </button>
                                 );
@@ -1296,133 +1229,192 @@
                     </div>
                   </div>
 
-                  {/* 年份/月份快速篩選器 (併入頂部 Banner，一般只顯示年份，點擊年份展開月份) */}
-                  <div className="w-full border-t border-slate-100 pt-3 space-y-2">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5 mr-1">
-                          <IconCalendar size={13} className="text-[#C7000b]" />
-                          <span>年份篩選：</span>
+                  {/* 文檔總覽與檔案類別整組區塊 (原位於左側邊欄，現整體移入主畫面 Banner) */}
+                  <div className="w-full border-t border-slate-100 pt-3 space-y-3">
+                    {/* 1. 文檔總覽列 */}
+                    <div className="flex items-center justify-between flex-wrap gap-3">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
+                          <IconFolder size={14} className="text-[#C7000b]" />
+                          <span>文檔總覽：</span>
                         </span>
 
-                        {yearMonthTree.map(({ rocYear, months }) => {
-                          const isExpanded = expandedYears.includes(rocYear);
-                          const isYearSelected = selectedYears.includes(rocYear);
-                          const totalInYear = allCombinedRecords.filter(r => r.rocYear === rocYear).length;
-                          const hasSelectedMonthInYear = selectedMonths.some(ym => ym.startsWith(rocYear + '-'));
-
-                          return (
-                            <button
-                              key={rocYear}
-                              onClick={() => {
-                                // 單一年份展開模式：點擊不同年份時切換為只展開該年份，點擊同一年份則收合
-                                setExpandedYears(prev => 
-                                  prev.includes(rocYear) ? [] : [rocYear]
-                                );
-                              }}
-                              title={`點擊${isExpanded ? '收合' : '展開'}民國 ${rocYear} 年月份`}
-                              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition border ${
-                                isExpanded
-                                  ? 'bg-[#C7000b] border-[#C7000b] text-white ring-2 ring-[#F8C8DC] shadow-sm'
-                                  : (isYearSelected || hasSelectedMonthInYear)
-                                    ? 'bg-[#FDDDE6] border-[#F8C8DC] text-[#C7000b]'
-                                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-[#FDDDE6]/40 hover:border-[#F8C8DC] hover:text-[#C7000b]'
-                              }`}
-                            >
-                              <span>民國 {rocYear} 年</span>
-                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
-                                isExpanded ? 'bg-white/20 text-white' : (isYearSelected || hasSelectedMonthInYear) ? 'bg-[#C7000b] text-white' : 'bg-white border border-slate-200 text-slate-500'
-                              }`}>
-                                {totalInYear}
-                              </span>
-                              <IconChevronDown
-                                size={12}
-                                className={`transition-transform duration-200 ${isExpanded ? 'rotate-180 text-white' : 'text-slate-400'}`}
-                              />
-                            </button>
-                          );
-                        })}
+                        <button
+                          onClick={clearAllFilters}
+                          className={`flex items-center gap-2.5 px-4 py-2 rounded-xl text-xs font-bold transition border ${
+                            !hasActiveFilters 
+                              ? 'bg-[#C7000b] text-white border-[#C7000b] shadow-md shadow-[#C7000b]/15' 
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-[#FDDDE6]/40 hover:border-[#F8C8DC] hover:text-[#C7000b]'
+                          }`}
+                        >
+                          <IconFolder size={15} className={!hasActiveFilters ? 'text-white' : 'text-[#C7000b]'} />
+                          <span className="text-[13px]">全部檔案紀錄</span>
+                          <span className={`px-2 py-0.5 rounded-full text-xs font-mono font-bold ${
+                            !hasActiveFilters
+                              ? 'bg-white/20 text-white border border-white/30'
+                              : 'bg-white border border-slate-200 text-slate-600'
+                          }`}>
+                            {allCombinedRecords.length}
+                          </span>
+                        </button>
                       </div>
 
-                      {(selectedYears.length > 0 || selectedMonths.length > 0) && (
-                        <button
-                          onClick={() => { setSelectedYears([]); setSelectedMonths([]); }}
-                          className="text-[11px] text-[#C7000b] hover:text-[#a30009] font-semibold hover:underline flex items-center gap-1"
+                      {hasActiveFilters && (
+                        <button 
+                          onClick={clearAllFilters}
+                          className="text-xs text-[#C7000b] hover:text-[#a30009] hover:underline font-bold flex items-center gap-1"
                         >
-                          <IconX size={11} />
-                          <span>重設年月份</span>
+                          <IconX size={12} />
+                          <span>重設篩選</span>
                         </button>
                       )}
                     </div>
 
-                    {/* 展開之年份的月份列表子列 */}
-                    {expandedYears.length > 0 && (
-                      <div className="space-y-2 pt-1">
-                        {expandedYears.map(expYear => {
-                          const yearItem = yearMonthTree.find(y => y.rocYear === expYear);
-                          if (!yearItem) return null;
-                          const isYearSelected = selectedYears.includes(expYear);
-                          const totalInYear = allCombinedRecords.filter(r => r.rocYear === expYear).length;
+                    {/* 2. 檔案類別區塊 */}
+                    <div className="bg-slate-50/70 rounded-2xl p-3 border border-slate-200/80 shadow-sm space-y-2.5">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="p-1 rounded-lg bg-[#FDDDE6] text-[#C7000b] border border-[#F8C8DC]">
+                            <IconTag size={15} />
+                          </span>
+                          <span className="text-[13px] font-bold text-slate-800 tracking-wide">
+                            檔案類別
+                          </span>
+                          <span className="text-xs px-1.5 py-0.2 rounded-full bg-white border border-slate-200 text-slate-500 font-mono font-semibold">
+                            {categoryHierarchy.length}
+                          </span>
+                        </div>
+                        {(selectedCategories.length > 0 || selectedSubCategories.length > 0) && (
+                          <button 
+                            onClick={() => { setSelectedCategories([]); setSelectedSubCategories([]); }}
+                            className="text-xs text-[#C7000b] hover:text-[#a30009] hover:underline font-semibold"
+                          >
+                            清除 ({selectedCategories.length + selectedSubCategories.length})
+                          </button>
+                        )}
+                      </div>
 
-                          return (
-                            <div key={expYear} className="p-2.5 bg-[#FDDDE6]/25 rounded-xl border border-[#F8C8DC] flex items-center gap-2 flex-wrap text-xs">
-                              <span className="text-[#C7000b] font-bold text-[11px] flex items-center gap-1 mr-1">
-                                <span>民國 {expYear} 年月份：</span>
-                              </span>
+                      {/* 類別水平排列按鈕群 */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {categoryHierarchy.map((catItem) => {
+                          const { name, count, hasSub, subList } = catItem;
+                          const isCatSelected = selectedCategories.includes(name);
+                          const isExpanded = expandedCategories.includes(name);
 
-                              {/* 全選該整年份按鈕 */}
+                          if (!hasSub) {
+                            return (
                               <button
-                                onClick={() => toggleYear(expYear)}
-                                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition border ${
-                                  isYearSelected
-                                    ? 'bg-[#C7000b] text-white border-[#C7000b] shadow-sm'
-                                    : 'bg-white text-slate-700 border-slate-200 hover:border-[#F8C8DC] hover:text-[#C7000b]'
+                                key={name}
+                                onClick={() => toggleCategory(name)}
+                                className={`flex items-center gap-2 px-3 py-2 rounded-xl text-[13px] font-semibold transition border ${
+                                  isCatSelected 
+                                    ? 'bg-[#C7000b] text-white border-[#C7000b] shadow-sm' 
+                                    : 'bg-white border-slate-200/90 text-slate-700 hover:bg-[#FDDDE6]/35 hover:border-[#F8C8DC] hover:text-[#C7000b]'
                                 }`}
                               >
-                                {isYearSelected && <IconCheck size={11} />}
-                                <span>全部 {expYear} 年 ({totalInYear})</span>
+                                <IconFileText size={15} className={isCatSelected ? 'text-white' : 'text-[#C7000b]/80'} />
+                                <span>{name}</span>
+                                {isCatSelected && <IconCheck size={13} className="text-white flex-shrink-0" />}
+                                <span className={`text-[11px] font-mono px-2 py-0.5 rounded-md ${
+                                  isCatSelected ? 'bg-white/20 text-white font-bold' : 'bg-[#FDDDE6]/60 text-[#C7000b] font-semibold'
+                                }`}>
+                                  {count}
+                                </span>
+                              </button>
+                            );
+                          }
+
+                          const selectedSubCount = subList.filter(s => selectedSubCategories.includes(`${name}::${s.name}`)).length;
+
+                          return (
+                            <div key={name} className="flex items-center gap-1 bg-white rounded-xl p-1 border border-slate-200/90 shadow-sm">
+                              <button
+                                onClick={() => toggleCategoryExpand(name)}
+                                className="p-1.5 text-slate-400 hover:text-[#C7000b] rounded-lg hover:bg-[#FDDDE6]/40 transition flex-shrink-0"
+                                title={isExpanded ? '收合子分類' : '點開展開子分類'}
+                              >
+                                {isExpanded ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
                               </button>
 
-                              <div className="h-4 w-px bg-[#F8C8DC] mx-1"></div>
-
-                              {/* 該年份底下的月份按鈕群 */}
-                              {yearItem.months.map(ym => {
-                                const [y, m] = ym.split('-');
-                                const count = allCombinedRecords.filter(r => r.rocYear === y && r.month === m).length;
-                                const isMonthSelected = selectedMonths.includes(ym);
-
-                                return (
-                                  <button
-                                    key={ym}
-                                    onClick={() => toggleMonth(ym)}
-                                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs transition border ${
-                                      isMonthSelected
-                                        ? 'bg-[#C7000b] text-white border-[#C7000b] font-bold shadow-sm'
-                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-[#FDDDE6]/50 hover:border-[#F8C8DC] hover:text-[#C7000b]'
-                                    }`}
-                                  >
-                                    {isMonthSelected && <IconCheck size={10} className="text-white" />}
-                                    <span>{m} 月</span>
-                                    <span className={`text-[10px] font-mono ml-0.5 ${isMonthSelected ? 'text-white/90' : 'text-slate-400'}`}>
-                                      ({count})
-                                    </span>
-                                  </button>
-                                );
-                              })}
-
-                              {/* 關閉/收合該年份月份列 */}
                               <button
-                                onClick={() => setExpandedYears(prev => prev.filter(y => y !== expYear))}
-                                className="ml-auto text-slate-400 hover:text-[#C7000b] p-1 rounded hover:bg-[#FDDDE6]/50 transition"
-                                title="收合月份"
+                                onClick={() => toggleCategory(name)}
+                                className={`flex items-center gap-2 px-2.5 py-1 rounded-lg text-[13px] font-bold transition ${
+                                  isCatSelected 
+                                    ? 'bg-[#C7000b] text-white shadow-sm' 
+                                    : 'text-slate-800 hover:bg-[#FDDDE6]/35 hover:text-[#C7000b]'
+                                }`}
+                                title={`點擊全選「${name}」全部檔案`}
                               >
-                                <IconX size={13} />
+                                <IconFolder size={15} className={isCatSelected ? 'text-white' : 'text-[#C7000b]'} />
+                                <span>{name}</span>
+                                {isCatSelected && <IconCheck size={13} className="text-white flex-shrink-0" />}
+                                {selectedSubCount > 0 && !isCatSelected && (
+                                  <span className="text-[11px] px-1.5 py-0.2 rounded bg-[#FDDDE6] text-[#C7000b] border border-[#F8C8DC] font-mono font-bold">
+                                    選 {selectedSubCount}
+                                  </span>
+                                )}
+                                <span className={`text-[11px] px-2 py-0.5 rounded-md font-mono ${
+                                  isCatSelected ? 'bg-white/20 text-white font-bold' : 'bg-[#FDDDE6]/60 text-[#C7000b] font-semibold'
+                                }`}>
+                                  {count}
+                                </span>
                               </button>
                             </div>
                           );
                         })}
                       </div>
-                    )}
+
+                      {/* 展開之子分類清單列 */}
+                      {expandedCategories.length > 0 && (
+                        <div className="space-y-2 pt-1">
+                          {expandedCategories.map(expCat => {
+                            const catItem = categoryHierarchy.find(c => c.name === expCat && c.hasSub);
+                            if (!catItem) return null;
+
+                            return (
+                              <div key={expCat} className="p-2.5 bg-[#FDDDE6]/20 rounded-xl border border-[#F8C8DC] flex items-center gap-2 flex-wrap text-xs">
+                                <span className="text-[#C7000b] font-bold text-xs flex items-center gap-1 mr-1">
+                                  <IconFolder size={13} />
+                                  <span>{expCat} 子分類：</span>
+                                </span>
+                                {catItem.subList.map(subItem => {
+                                  const subKey = `${expCat}::${subItem.name}`;
+                                  const isSubSelected = selectedSubCategories.includes(subKey);
+
+                                  return (
+                                    <button
+                                      key={subKey}
+                                      onClick={() => toggleSubCategory(expCat, subItem.name)}
+                                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition border ${
+                                        isSubSelected 
+                                          ? 'bg-[#C7000b] text-white border-[#C7000b] font-bold shadow-sm' 
+                                          : 'bg-white text-slate-700 border-slate-200 hover:bg-[#FDDDE6]/50 hover:border-[#F8C8DC] hover:text-[#C7000b]'
+                                      }`}
+                                    >
+                                      <span className={isSubSelected ? 'text-white/80 font-mono' : 'text-[#F8C8DC] font-mono font-bold'}>└</span>
+                                      <span>{subItem.name}</span>
+                                      {isSubSelected && <IconCheck size={11} className="text-white flex-shrink-0" />}
+                                      <span className={`text-[11px] font-mono px-1.5 py-0.2 rounded ${
+                                        isSubSelected ? 'bg-white/20 text-white font-bold' : 'text-slate-500 bg-slate-100'
+                                      }`}>
+                                        {subItem.count}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                                <button
+                                  onClick={() => toggleCategoryExpand(expCat)}
+                                  className="ml-auto text-slate-400 hover:text-[#C7000b] p-1 rounded hover:bg-[#FDDDE6]/50 transition"
+                                  title="收合子分類"
+                                >
+                                  <IconX size={13} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -1908,7 +1900,7 @@
                       <div>
                         <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                           <span>清福檔案庫 - 版本更新紀錄</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#C7000b] text-white font-mono">v3.7</span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#C7000b] text-white font-mono">v3.8</span>
                         </h3>
                         <p className="text-[11px] text-slate-500 mt-0.5">完整記錄系統演進與各版本功能變更清單</p>
                       </div>
@@ -1924,14 +1916,29 @@
                   {/* 內容區塊 */}
                   <div className="overflow-y-auto custom-scrollbar pr-2 space-y-3.5 flex-1">
                     
-                    {/* v3.7 */}
+                    {/* v3.8 */}
                     <div className="bg-[#FDDDE6]/30 p-4 rounded-xl border border-[#F8C8DC] space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-[#C7000b] text-xs flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded-md bg-[#C7000b] text-white font-mono text-[10px]">v3.7</span>
+                          <span className="px-2 py-0.5 rounded-md bg-[#C7000b] text-white font-mono text-[10px]">v3.8</span>
+                          <span>文檔總覽與年份篩選版面互換重構</span>
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-mono">2026-12-17 (最新版本)</span>
+                      </div>
+                      <ul className="list-disc pl-4 space-y-1 text-slate-700 text-[11px] leading-relaxed">
+                        <li><b>「文檔總覽＋檔案類別」移入主畫面</b>：將左側邊欄的「文檔總覽（全部檔案紀錄）」與「檔案類別（含展開式子分類）」完整移至主畫面頂部 Banner 內水平呈現，瀏覽一目了然。</li>
+                        <li><b>左側邊欄「年份篩選」樹狀化</b>：比照原檔案類別的樹狀展開樣式，左側邊欄專注顯示各年份（附帶展開箭頭），點擊箭頭即可就地展開該年份的 01～12 月份清單，點擊年份可直接全選整年。</li>
+                      </ul>
+                    </div>
+
+                    {/* v3.7 */}
+                    <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 font-mono text-[10px]">v3.7</span>
                           <span>機構指定排序、頂部篩選區與檔案列表文字放大</span>
                         </span>
-                        <span className="text-[10px] text-slate-500 font-mono">2026-11-11 (最新版本)</span>
+                        <span className="text-[10px] text-slate-500 font-mono">2026-11-11</span>
                       </div>
                       <ul className="list-disc pl-4 space-y-1 text-slate-700 text-[11px] leading-relaxed">
                         <li><b>高辨識度搜尋列強化</b>：為搜尋欄加上「🔍 關鍵字搜尋：」專屬標題與圖示、加粗粉色外框（<code>border-2 border-[#F8C8DC]</code>）、加深提示文字與「即時檢索 / 清除」醒目徽章，視覺一眼即見。</li>

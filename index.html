@@ -168,6 +168,12 @@
       const IconChevronDown = ({ size = 18, className = "" }) => (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="m6 9 6 6 6-6"/></svg>
       );
+      const IconClock = ({ size = 18, className = "" }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+          <circle cx="12" cy="12" r="10"/>
+          <polyline points="12 6 12 12 16 14"/>
+        </svg>
+      );
       const IconCalendar = ({ size = 18, className = "" }) => (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
       );
@@ -259,7 +265,9 @@
                 const subCategory = getVal(3) || '';
                 const rawRocYear = getVal(4) || '115';
                 const rocYear = rawRocYear.includes('.') ? String(Math.floor(Number(rawRocYear))) : rawRocYear;
-                const rawMonth = getVal(5) || '01';
+                const explicitMonthRaw = getVal(5);
+                const hasExplicitMonth = explicitMonthRaw !== '';
+                const rawMonth = explicitMonthRaw || '01';
                 const month = rawMonth.padStart(2, '0');
                 const org = getVal(6) || '未指定機構';
                 const rawDownloadUrl = getVal(7) || getVal(10) || '';
@@ -288,6 +296,7 @@
                   subCategory,
                   rocYear,
                   month,
+                  hasExplicitMonth,
                   adYear,
                   org,
                   orgGroup: getOrgGroup(org),
@@ -345,8 +354,11 @@
           localStorage.setItem('hok_view_mode', viewMode);
         }, [viewMode]);
 
-        // Modal 狀態 (僅保留版本更新紀錄彈窗)
+        // Modal 狀態 (版本更新紀錄彈窗、近期未上傳檔案推論彈窗)
         const [isChangelogModalOpen, setIsChangelogModalOpen] = useState(false);
+        const [isMissingUploadsModalOpen, setIsMissingUploadsModalOpen] = useState(false);
+        const [missingFilterStatus, setMissingFilterStatus] = useState('all'); // 'all' | 'overdue' | 'due'
+        const [missingFilterCategory, setMissingFilterCategory] = useState('all');
 
         // 初始載入
         useEffect(() => {
@@ -496,6 +508,158 @@
                 return mA - mB;
               })
             }));
+        }, [allCombinedRecords]);
+
+        // 依據現有檔案月份規律，推論近期可能未上傳之檔案
+        const missingUploadsAnalysis = useMemo(() => {
+          const now = new Date();
+          const currentRocYear = now.getFullYear() - 1911;
+          const currentMonth = now.getMonth() + 1;
+          const currentYmIndex = currentRocYear * 12 + currentMonth;
+          const currentYmLabel = `民國 ${currentRocYear} 年 ${String(currentMonth).padStart(2, '0')} 月`;
+
+          const idxToYm = (idx) => {
+            const rocY = Math.floor((idx - 1) / 12);
+            const m = ((idx - 1) % 12) + 1;
+            return `${rocY}_${String(m).padStart(2, '0')}`;
+          };
+
+          const cadenceLabels = {
+            1: '每月一次',
+            2: '每 2 個月一次',
+            3: '每季 (3 個月) 一次',
+            4: '每 4 個月一次',
+            6: '每半年一次',
+            12: '每年一次'
+          };
+
+          const seriesMap = new Map();
+          allCombinedRecords.forEach(r => {
+            if (!r.hasExplicitMonth) return;
+            const ry = Number(r.rocYear);
+            const mo = Number(r.month);
+            if (!ry || !mo || mo < 1 || mo > 12) return;
+            const ymIdx = ry * 12 + mo;
+            const sub = (r.subCategory || '').trim();
+            const key = `${r.category}::${sub}::${r.org}`;
+            if (!seriesMap.has(key)) {
+              seriesMap.set(key, {
+                category: r.category,
+                subCategory: sub,
+                org: r.org,
+                orgGroup: r.orgGroup || getOrgGroup(r.org),
+                ymSet: new Set()
+              });
+            }
+            seriesMap.get(key).ymSet.add(ymIdx);
+          });
+
+          const standardSteps = [1, 2, 3, 4, 6, 12];
+          const results = [];
+
+          seriesMap.forEach(series => {
+            const ymList = Array.from(series.ymSet).sort((a, b) => a - b);
+            if (ymList.length < 2) return;
+
+            const lastIdx = ymList[ymList.length - 1];
+            // 若最後一筆已超過 18 個月前，視為已停用或歷史舊檔，不列入近期推論
+            if (lastIdx < currentYmIndex - 18) return;
+
+            // 取最近最多 8 筆間隔推算週期規律
+            const recent = ymList.slice(-8);
+            const diffs = [];
+            for (let i = 1; i < recent.length; i++) {
+              diffs.push(recent[i] - recent[i - 1]);
+            }
+
+            const freq = {};
+            diffs.forEach(d => {
+              if (standardSteps.includes(d)) {
+                freq[d] = (freq[d] || 0) + 1;
+              }
+            });
+
+            let bestStep = null;
+            let bestCount = 0;
+            standardSteps.forEach(step => {
+              const cnt = freq[step] || 0;
+              if (cnt > bestCount) {
+                bestCount = cnt;
+                bestStep = step;
+              }
+            });
+
+            if (!bestStep || bestCount / diffs.length < 0.5) return;
+
+            const recentWindowStart = currentYmIndex - 6;
+            const missingIndices = new Set();
+
+            // 1. 檢查近期最後幾筆之間是否有漏傳跳號 (僅針對週期 <= 3 個月)
+            if (bestStep <= 3 && recent.length >= 2) {
+              const gapCheckStart = Math.max(recent[0], currentYmIndex - 4);
+              for (let idx = lastIdx - bestStep; idx >= gapCheckStart; idx -= bestStep) {
+                if (!series.ymSet.has(idx)) {
+                  missingIndices.add(idx);
+                }
+              }
+            }
+
+            // 2. 從最後一次上傳月份依規律往後推算至本月
+            for (let nextIdx = lastIdx + bestStep; nextIdx <= currentYmIndex; nextIdx += bestStep) {
+              if (nextIdx >= recentWindowStart && !series.ymSet.has(nextIdx)) {
+                missingIndices.add(nextIdx);
+              }
+            }
+
+            const lastYmStr = idxToYm(lastIdx);
+            missingIndices.forEach(expIdx => {
+              const isOverdue = expIdx < currentYmIndex;
+              results.push({
+                id: `${series.category}::${series.subCategory}::${series.org}::${expIdx}`,
+                category: series.category,
+                subCategory: series.subCategory,
+                org: series.org,
+                orgGroup: series.orgGroup,
+                expectedYmIndex: expIdx,
+                expectedYm: idxToYm(expIdx),
+                lastUploadedYm: lastYmStr,
+                cadenceStep: bestStep,
+                cadenceLabel: cadenceLabels[bestStep] || `每 ${bestStep} 個月一次`,
+                status: isOverdue ? 'overdue' : 'due',
+                statusLabel: isOverdue ? '已逾期未傳' : '本月應上傳'
+              });
+            });
+          });
+
+          const getOrgSortRank = (orgName) => {
+            const bIdx = BEN_GUAN_ORDER.indexOf(orgName);
+            if (bIdx !== -1) return bIdx;
+            const xIdx = XIN_GUAN_ORDER.indexOf(orgName);
+            if (xIdx !== -1) return 100 + xIdx;
+            return 999;
+          };
+
+          results.sort((a, b) => {
+            if (a.status !== b.status) return a.status === 'overdue' ? -1 : 1;
+            if (a.expectedYmIndex !== b.expectedYmIndex) return b.expectedYmIndex - a.expectedYmIndex;
+            const catCmp = a.category.localeCompare(b.category, 'zh-Hant-TW');
+            if (catCmp !== 0) return catCmp;
+            const subCmp = a.subCategory.localeCompare(b.subCategory, 'zh-Hant-TW');
+            if (subCmp !== 0) return subCmp;
+            return getOrgSortRank(a.org) - getOrgSortRank(b.org);
+          });
+
+          const overdueCount = results.filter(r => r.status === 'overdue').length;
+          const dueCount = results.filter(r => r.status === 'due').length;
+          const categories = Array.from(new Set(results.map(r => r.category)));
+
+          return {
+            items: results,
+            overdueCount,
+            dueCount,
+            currentYmLabel,
+            categories
+          };
         }, [allCombinedRecords]);
 
         // 標籤多選切換函式
@@ -762,7 +926,7 @@
                         title="點擊查看系統更新版本紀錄"
                         className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#C7000b] text-white hover:bg-[#a30009] transition font-mono shadow-sm cursor-pointer"
                       >
-                        v3.8
+                        v3.9
                       </button>
                     </h1>
                     <div className="flex items-center gap-1.5 text-[11px] text-slate-500 mt-1 font-medium">
@@ -919,40 +1083,40 @@
                 
                 {/* 上層：機構 / 區域分類快速篩選區 (放大版) */}
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between flex-wrap gap-3">
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <span className="text-[15px] font-bold text-slate-800 flex items-center gap-2 mr-1">
+                  <div className="flex items-center justify-between flex-wrap xl:flex-nowrap gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[14px] font-bold text-slate-800 flex items-center gap-1.5 mr-0.5 whitespace-nowrap">
                         <span className="p-1.5 rounded-xl bg-[#FDDDE6] text-[#C7000b] border border-[#F8C8DC] shadow-sm">
-                          <IconBuilding size={18} />
+                          <IconBuilding size={16} />
                         </span>
                         <span>機構 / 區域分類：</span>
                       </span>
 
                       {/* 本館展開/全選複合按鈕組 (點擊時僅展開本館，自動收合新館) */}
-                      <div className="flex items-center bg-slate-50 rounded-2xl border border-slate-200/90 p-1.5 gap-1.5 shadow-sm">
+                      <div className="flex items-center bg-slate-50 rounded-2xl border border-slate-200/90 p-1 gap-1 shadow-sm">
                         <button
                           onClick={() => setExpandedGroups(prev => ({ benGuan: !prev.benGuan, xinGuan: false }))}
                           title={`點擊${expandedGroups.benGuan ? '收合' : '展開'}本館各分區`}
-                          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-sm font-bold transition ${
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[13px] font-bold transition whitespace-nowrap ${
                             expandedGroups.benGuan
                               ? 'bg-[#FDDDE6] text-[#C7000b] border border-[#F8C8DC]'
                               : 'text-slate-800 hover:bg-[#FDDDE6]/40 hover:text-[#C7000b]'
                           }`}
                         >
-                          <span className="text-base">🏛️</span>
+                          <span className="text-sm">🏛️</span>
                           <span>本館</span>
-                          <span className="text-[13px] text-slate-500 font-mono font-medium">
+                          <span className="text-xs text-slate-500 font-mono font-medium">
                             ({orgGroupsData.benGuanTotal} 筆 / {orgGroupsData.benGuan.length} 區)
                           </span>
                           <IconChevronDown
-                            size={15}
+                            size={14}
                             className={`transition-transform duration-200 ${expandedGroups.benGuan ? 'rotate-180 text-[#C7000b]' : 'text-slate-400'}`}
                           />
                         </button>
                         <button
                           onClick={() => selectAllInGroup('本館')}
                           title={isBenGuanAllSelected ? '取消全選本館' : '全選本館所有分區'}
-                          className={`text-[13px] px-3 py-1.5 rounded-xl font-bold transition ${
+                          className={`text-xs px-2.5 py-1.5 rounded-xl font-bold transition whitespace-nowrap ${
                             isBenGuanAllSelected 
                               ? 'bg-[#C7000b] text-white shadow-sm' 
                               : 'text-[#C7000b] bg-white hover:bg-[#FDDDE6]/50 border border-[#F8C8DC]'
@@ -963,30 +1127,30 @@
                       </div>
 
                       {/* 新館展開/全選複合按鈕組 (點擊時僅展開新館，自動收合本館) */}
-                      <div className="flex items-center bg-slate-50 rounded-2xl border border-slate-200/90 p-1.5 gap-1.5 shadow-sm">
+                      <div className="flex items-center bg-slate-50 rounded-2xl border border-slate-200/90 p-1 gap-1 shadow-sm">
                         <button
                           onClick={() => setExpandedGroups(prev => ({ benGuan: false, xinGuan: !prev.xinGuan }))}
                           title={`點擊${expandedGroups.xinGuan ? '收合' : '展開'}新館各分區`}
-                          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-sm font-bold transition ${
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[13px] font-bold transition whitespace-nowrap ${
                             expandedGroups.xinGuan
                               ? 'bg-[#FF531A]/15 text-[#FF531A] border border-[#FF531A]/30'
                               : 'text-slate-800 hover:bg-[#FF531A]/10 hover:text-[#FF531A]'
                           }`}
                         >
-                          <span className="text-base">🏢</span>
+                          <span className="text-sm">🏢</span>
                           <span>新館</span>
-                          <span className="text-[13px] text-slate-500 font-mono font-medium">
+                          <span className="text-xs text-slate-500 font-mono font-medium">
                             ({orgGroupsData.xinGuanTotal} 筆 / {orgGroupsData.xinGuan.length} 區)
                           </span>
                           <IconChevronDown
-                            size={15}
+                            size={14}
                             className={`transition-transform duration-200 ${expandedGroups.xinGuan ? 'rotate-180 text-[#FF531A]' : 'text-slate-400'}`}
                           />
                         </button>
                         <button
                           onClick={() => selectAllInGroup('新館')}
                           title={isXinGuanAllSelected ? '取消全選新館' : '全選新館所有分區'}
-                          className={`text-[13px] px-3 py-1.5 rounded-xl font-bold transition ${
+                          className={`text-xs px-2.5 py-1.5 rounded-xl font-bold transition whitespace-nowrap ${
                             isXinGuanAllSelected 
                               ? 'bg-[#FF531A] text-white shadow-sm' 
                               : 'text-[#FF531A] bg-white hover:bg-[#FF531A]/10 border border-[#FF531A]/30'
@@ -997,15 +1161,36 @@
                       </div>
                     </div>
 
-                    {selectedOrgs.length > 0 && (
-                      <button 
-                        onClick={() => setSelectedOrgs([])}
-                        className="text-[13px] text-[#C7000b] hover:text-[#a30009] hover:underline font-bold flex items-center gap-1"
+                    <div className="flex items-center gap-2 flex-shrink-0 ml-auto">
+                      {selectedOrgs.length > 0 && (
+                        <button 
+                          onClick={() => setSelectedOrgs([])}
+                          className="text-xs text-[#C7000b] hover:text-[#a30009] hover:underline font-bold flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <IconX size={13} />
+                          <span>清除已選 ({selectedOrgs.length})</span>
+                        </button>
+                      )}
+
+                      {/* 右上方：近期未上傳檔案推論按鈕 */}
+                      <button
+                        onClick={() => setIsMissingUploadsModalOpen(true)}
+                        title="依照歷史檔案月份規律，檢視近期可能未上傳的檔案"
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-2xl text-[13px] font-bold transition border bg-[#FDDDE6]/70 hover:bg-[#C7000b] text-[#C7000b] hover:text-white border-[#F8C8DC] hover:border-[#C7000b] shadow-sm group whitespace-nowrap"
                       >
-                        <IconX size={14} />
-                        <span>清除已選機構 ({selectedOrgs.length})</span>
+                        <IconClock size={15} />
+                        <span>近期未上傳推論</span>
+                        {!isLoading && (
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold transition ${
+                            missingUploadsAnalysis.overdueCount > 0
+                              ? 'bg-[#C7000b] text-white group-hover:bg-white group-hover:text-[#C7000b]'
+                              : 'bg-white text-[#C7000b] border border-[#F8C8DC]'
+                          }`}>
+                            {missingUploadsAnalysis.items.length}
+                          </span>
+                        )}
                       </button>
-                    )}
+                    </div>
                   </div>
 
                   {/* 展開之本館分區徽章列表 */}
@@ -1887,6 +2072,213 @@
 
             </main>
 
+            {/* Modal: 近期未上傳檔案推論 */}
+            {isMissingUploadsModalOpen && (
+              <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl p-6 space-y-4 text-xs max-h-[88vh] flex flex-col shadow-2xl">
+                  {/* Header */}
+                  <div className="flex justify-between items-center border-b border-slate-200 pb-3.5 flex-shrink-0">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2.5 bg-[#FDDDE6] text-[#C7000b] border border-[#F8C8DC] rounded-xl shadow-sm">
+                        <IconClock size={20} />
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-base text-slate-900 flex items-center gap-2 flex-wrap">
+                          <span>近期未上傳檔案推論</span>
+                          <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#FDDDE6] text-[#C7000b] border border-[#F8C8DC] font-mono font-bold">
+                            基準：{missingUploadsAnalysis.currentYmLabel}
+                          </span>
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          系統自動分析各機構與類別的歷史月份規律（如每月、雙月、每季、每半年），推論近期可能遺漏或本月應上傳之檔案。
+                        </p>
+                      </div>
+                    </div>
+                    <button 
+                      onClick={() => setIsMissingUploadsModalOpen(false)} 
+                      className="p-1.5 text-slate-400 hover:text-[#C7000b] hover:bg-[#FDDDE6]/50 rounded-lg transition"
+                    >
+                      <IconX size={18} />
+                    </button>
+                  </div>
+
+                  {/* 狀態摘要與篩選列 */}
+                  <div className="flex items-center justify-between flex-wrap gap-2.5 flex-shrink-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        onClick={() => setMissingFilterStatus('all')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
+                          missingFilterStatus === 'all'
+                            ? 'bg-slate-800 text-white border-slate-800 shadow-sm'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        全部推論 ({missingUploadsAnalysis.items.length})
+                      </button>
+                      <button
+                        onClick={() => setMissingFilterStatus('overdue')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
+                          missingFilterStatus === 'overdue'
+                            ? 'bg-[#C7000b] text-white border-[#C7000b] shadow-sm'
+                            : 'bg-[#FDDDE6]/50 text-[#C7000b] border-[#F8C8DC] hover:bg-[#FDDDE6]'
+                        }`}
+                      >
+                        已逾期未傳 ({missingUploadsAnalysis.overdueCount})
+                      </button>
+                      <button
+                        onClick={() => setMissingFilterStatus('due')}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
+                          missingFilterStatus === 'due'
+                            ? 'bg-[#FF531A] text-white border-[#FF531A] shadow-sm'
+                            : 'bg-[#FF531A]/10 text-[#FF531A] border-[#FF531A]/30 hover:bg-[#FF531A]/20'
+                        }`}
+                      >
+                        本月應上傳 ({missingUploadsAnalysis.dueCount})
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-bold text-slate-500">類別：</span>
+                      <select
+                        value={missingFilterCategory}
+                        onChange={(e) => setMissingFilterCategory(e.target.value)}
+                        className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 focus:outline-none focus:border-[#C7000b]"
+                      >
+                        <option value="all">全部類別</option>
+                        {missingUploadsAnalysis.categories.map(cat => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* 推論清單表格 */}
+                  <div className="overflow-y-auto custom-scrollbar flex-1 border border-slate-200 rounded-2xl">
+                    {(() => {
+                      const filteredMissing = missingUploadsAnalysis.items.filter(item => {
+                        if (missingFilterStatus !== 'all' && item.status !== missingFilterStatus) return false;
+                        if (missingFilterCategory !== 'all' && item.category !== missingFilterCategory) return false;
+                        return true;
+                      });
+
+                      if (filteredMissing.length === 0) {
+                        return (
+                          <div className="p-12 text-center text-slate-500 space-y-2">
+                            <p className="text-sm font-bold text-slate-700">目前沒有符合條件的未上傳推論項目</p>
+                            <p className="text-xs text-slate-400">代表近期各機構應繳交的週期性檔案皆已正常上傳！</p>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <table className="w-full text-left text-xs text-slate-700 border-collapse">
+                          <thead className="bg-[#FDDDE6]/45 text-slate-800 border-b border-[#F8C8DC] sticky top-0 z-10">
+                            <tr>
+                              <th className="py-3 px-4 font-bold">狀態</th>
+                              <th className="py-3 px-4 font-bold">應傳年月</th>
+                              <th className="py-3 px-4 font-bold">機構 / 館別</th>
+                              <th className="py-3 px-4 font-bold">檔案類別 / 子分類</th>
+                              <th className="py-3 px-4 font-bold">推論規律 (最近上傳)</th>
+                              <th className="py-3 px-4 font-bold text-right">快捷操作</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {filteredMissing.map((item, idx) => {
+                              const colorObj = getOrgColor(item.org);
+                              return (
+                                <tr key={item.id} className={idx % 2 === 0 ? 'bg-white hover:bg-[#FDDDE6]/15' : 'bg-slate-50/50 hover:bg-[#FDDDE6]/15'}>
+                                  <td className="py-2.5 px-4 whitespace-nowrap">
+                                    <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                                      item.status === 'overdue'
+                                        ? 'bg-[#C7000b] text-white border-[#C7000b]'
+                                        : 'bg-[#FF531A]/15 text-[#FF531A] border-[#FF531A]/40'
+                                    }`}>
+                                      {item.statusLabel}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 px-4 whitespace-nowrap font-mono font-bold text-sm text-slate-900">
+                                    {item.expectedYm}
+                                  </td>
+                                  <td className="py-2.5 px-4 whitespace-nowrap">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                        item.orgGroup === '本館'
+                                          ? 'bg-[#FDDDE6] text-[#C7000b] border-[#F8C8DC]'
+                                          : 'bg-[#FF531A]/15 text-[#FF531A] border-[#FF531A]/30'
+                                      }`}>
+                                        {item.orgGroup}
+                                      </span>
+                                      <span
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-bold text-white border shadow-sm"
+                                        style={{ backgroundColor: colorObj.bg, borderColor: colorObj.border }}
+                                      >
+                                        <span className="w-1.5 h-1.5 rounded-full bg-white opacity-90" />
+                                        <span>{item.org}</span>
+                                      </span>
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-4">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="px-2.5 py-0.5 rounded-full bg-[#C7000b]/10 text-[#C7000b] border border-[#F8C8DC] text-xs font-bold">
+                                        {item.category}
+                                      </span>
+                                      {item.subCategory && (
+                                        <span className="px-2 py-0.5 rounded-full bg-[#FDDDE6]/70 text-slate-700 border border-[#F8C8DC] text-xs font-medium">
+                                          {item.subCategory}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-4 whitespace-nowrap">
+                                    <div className="font-semibold text-slate-700">{item.cadenceLabel}</div>
+                                    <div className="text-[11px] text-slate-400 font-mono">最近：{item.lastUploadedYm}</div>
+                                  </td>
+                                  <td className="py-2.5 px-4 whitespace-nowrap text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedYears([]);
+                                        setSelectedMonths([]);
+                                        setSearchQuery('');
+                                        setSelectedOrgs([item.org]);
+                                        if (item.subCategory) {
+                                          setSelectedCategories([]);
+                                          setSelectedSubCategories([`${item.category}::${item.subCategory}`]);
+                                        } else {
+                                          setSelectedCategories([item.category]);
+                                          setSelectedSubCategories([]);
+                                        }
+                                        setIsMissingUploadsModalOpen(false);
+                                      }}
+                                      className="px-3 py-1 rounded-full bg-slate-100 hover:bg-[#C7000b] text-slate-700 hover:text-white border border-slate-200 hover:border-[#C7000b] text-xs font-bold transition"
+                                    >
+                                      查看紀錄
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Footer */}
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-200 flex-shrink-0 text-[11px] text-slate-500">
+                    <span>💡 註：合約等無指定月份的年度紀錄不列入月份週期推論；僅針對具固定月份規律且近 18 個月內有紀錄之項目進行推算。</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsMissingUploadsModalOpen(false)}
+                      className="px-5 py-2 bg-[#C7000b] hover:bg-[#a30009] text-white rounded-full font-bold transition shadow-sm flex-shrink-0 ml-4"
+                    >
+                      關閉
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Modal: 版本更新紀錄 (Changelog) */}
             {isChangelogModalOpen && (
               <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1900,7 +2292,7 @@
                       <div>
                         <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
                           <span>清福檔案庫 - 版本更新紀錄</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#C7000b] text-white font-mono">v3.8</span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#C7000b] text-white font-mono">v3.9</span>
                         </h3>
                         <p className="text-[11px] text-slate-500 mt-0.5">完整記錄系統演進與各版本功能變更清單</p>
                       </div>
@@ -1916,14 +2308,29 @@
                   {/* 內容區塊 */}
                   <div className="overflow-y-auto custom-scrollbar pr-2 space-y-3.5 flex-1">
                     
-                    {/* v3.8 */}
+                    {/* v3.9 */}
                     <div className="bg-[#FDDDE6]/30 p-4 rounded-xl border border-[#F8C8DC] space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-[#C7000b] text-xs flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded-md bg-[#C7000b] text-white font-mono text-[10px]">v3.8</span>
+                          <span className="px-2 py-0.5 rounded-md bg-[#C7000b] text-white font-mono text-[10px]">v3.9</span>
+                          <span>近期未上傳檔案推論視窗</span>
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-mono">2026-12-21 (最新版本)</span>
+                      </div>
+                      <ul className="list-disc pl-4 space-y-1 text-slate-700 text-[11px] leading-relaxed">
+                        <li><b>右上方「近期未上傳推論」按鈕</b>：點擊後開啟推論視窗，即時統計可能逾期或本月應上傳之檔案數量。</li>
+                        <li><b>自動月份規律推論</b>：依據各機構與檔案類別的歷史月份間隔（如每月、每 2 個月、每季、每半年），自動標記「已逾期未傳」與「本月應上傳」，並支援一鍵篩選「查看紀錄」。</li>
+                      </ul>
+                    </div>
+
+                    {/* v3.8 */}
+                    <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 font-mono text-[10px]">v3.8</span>
                           <span>文檔總覽與年份篩選版面互換重構</span>
                         </span>
-                        <span className="text-[10px] text-slate-500 font-mono">2026-12-17 (最新版本)</span>
+                        <span className="text-[10px] text-slate-500 font-mono">2026-12-17</span>
                       </div>
                       <ul className="list-disc pl-4 space-y-1 text-slate-700 text-[11px] leading-relaxed">
                         <li><b>「文檔總覽＋檔案類別」移入主畫面</b>：將左側邊欄的「文檔總覽（全部檔案紀錄）」與「檔案類別（含展開式子分類）」完整移至主畫面頂部 Banner 內水平呈現，瀏覽一目了然。</li>
